@@ -14,6 +14,21 @@ Open `http://localhost:5500` in Cursor's browser or any web browser. Keep the
 terminal running and refresh the browser after making changes. Stop the server
 with Ctrl+C. This project has no npm development script or build step.
 
+## After editing CSS or JavaScript
+
+Run this before committing:
+
+```sh
+node scripts/version-assets.mjs
+```
+
+It adds a short content fingerprint to every CSS and JavaScript link (for example
+`/css/home.css?v=d202a4dd39`). GitHub Pages lets browsers reuse files for ten
+minutes, so without the fingerprint a returning visitor could get a new page with
+old styles right after a deploy. Unchanged files keep their fingerprint and stay
+cached. The security check fails if a fingerprint is out of date. After editing
+the structured data, also run `node scripts/security-policy.mjs`.
+
 ## Pages and assets
 
 - `index.html`: welcome, weekly programs, past events, featured sermons, and contact.

@@ -28,4 +28,5 @@ jobs:
       - name: Check security policies and contact validation
         run: |
           node scripts/security-policy.mjs --check
+          node scripts/version-assets.mjs --check
           node --test tests/*.test.mjs
