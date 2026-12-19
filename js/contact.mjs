@@ -1,4 +1,4 @@
-import { ContactValidationError, createContactPayload } from './contact-validation.mjs';
+import { ContactValidationError, createContactPayload } from './contact-validation.mjs?v=686fd6f5a8';
 
 const form = document.getElementById('contactForm');
 const status = document.getElementById('formStatus');
