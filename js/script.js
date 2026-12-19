@@ -2,7 +2,12 @@ document.addEventListener('DOMContentLoaded', () => {
   initNav();
   initHeaderScroll();
   initFooterYear();
+  initMotionTargets();
   initReveal();
+  initCountUp();
+  initParallax();
+  initScrollProgress();
+  initSpotlight();
   initEventsCarousel();
   initSermonSearch();
   initAudioPlayers();
@@ -70,7 +75,19 @@ function initHeaderScroll() {
   const header = document.querySelector('.site-header');
   if (!header) return;
 
-  const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 10);
+  const nav = document.getElementById('primaryNav');
+  let lastY = window.scrollY;
+  // Slide the header away while reading down the page; bring it back on any upward scroll.
+  const onScroll = () => {
+    const y = window.scrollY;
+    header.classList.toggle('is-scrolled', y > 10);
+    const menuOpen = nav && nav.classList.contains('is-open');
+    const focusInside = header.contains(document.activeElement) && document.activeElement !== document.body;
+    if (Math.abs(y - lastY) > 6) {
+      header.classList.toggle('is-hidden', y > lastY && y > 480 && !menuOpen && !focusInside);
+      lastY = y;
+    }
+  };
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
 }
@@ -81,12 +98,43 @@ function initFooterYear() {
   if (el) el.textContent = new Date().getFullYear();
 }
 
+/* Motion layer
+   Everything below enhances a page that is already complete without JavaScript.
+   Each effect is skipped for visitors who ask their system for reduced motion. */
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* Mark the elements that animate into view, so the HTML stays free of
+   presentation classes. Children of a group enter one after another. */
+const REVEAL_TARGETS = [
+  '.section-header', '.section-eyebrow + .section-title', '.welcome-intro', '.purpose-item',
+  '.stat', '.theme-banner-text', '.theme-artwork', '.carousel', '.sermons-cta', '.video-wrap', '.partners',
+  '.pastors-portrait', '.pastors-desk-grid > div:last-child', '.article-preview-grid > *', '.visit-card',
+  '.contact-form-wrap', '.about-intro-grid > *', '.page-invitation > *',
+  '.sermon-card', '.pastor-card', '.article-card', '.visit-time', '.visit-strip-heading'
+];
+const STAGGER_GROUPS = ['.program-grid', '.sermon-grid', '.pastors-grid', '.stats-row', '.welcome-purpose', '.visit-strip', '.article-preview-grid', '.contact-grid', '.page-invitation'];
+
+function initMotionTargets() {
+  if (prefersReducedMotion()) return;
+  document.querySelectorAll(REVEAL_TARGETS.join(',')).forEach((el) => {
+    if (el.closest('.hero, .page-hero, .event-slide')) return;
+    // Avoid animating an element whose ancestor already animates.
+    if (el.parentElement && el.parentElement.closest('.reveal')) return;
+    el.classList.add('reveal');
+  });
+  document.querySelectorAll(STAGGER_GROUPS.join(',')).forEach((group) => {
+    group.querySelectorAll(':scope > .reveal').forEach((child, i) => {
+      child.style.setProperty('--reveal-delay', `${Math.min(i, 6) * 90}ms`);
+    });
+  });
+}
+
 /* Fade-in-on-scroll for elements marked .reveal */
 function initReveal() {
   const items = document.querySelectorAll('.reveal');
   if (!items.length) return;
 
-  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!('IntersectionObserver' in window) || prefersReducedMotion()) return;
 
   const observer = new IntersectionObserver(
     (entries) => {
@@ -97,12 +145,123 @@ function initReveal() {
         }
       });
     },
-    { threshold: 0.15 }
+    { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
   );
 
   items.forEach((el) => {
     el.classList.add('is-pending');
     observer.observe(el);
+  });
+}
+
+/* Numbers marked data-count rise to their final value once, when they come
+   into view. The HTML already holds the final value for no-JS visitors. */
+function initCountUp() {
+  const counters = document.querySelectorAll('[data-count]');
+  if (!counters.length || !('IntersectionObserver' in window) || prefersReducedMotion()) return;
+
+  const run = (el) => {
+    const end = Number(el.dataset.count);
+    const start = Number(el.dataset.countFrom || 0);
+    const decimals = Number(el.dataset.decimals || 0);
+    const duration = 1600;
+    const startedAt = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - startedAt) / duration);
+      const eased = 1 - Math.pow(1 - t, 4);
+      el.textContent = (start + (end - start) * eased).toFixed(decimals);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      run(entry.target);
+      observer.unobserve(entry.target);
+    });
+  }, { threshold: 0.6 });
+
+  counters.forEach((el) => {
+    el.textContent = Number(el.dataset.countFrom || 0).toFixed(Number(el.dataset.decimals || 0));
+    observer.observe(el);
+  });
+}
+
+/* Backgrounds that drift at a different speed from the page. Each entry is a
+   selector and a speed; CSS reads the resulting --parallax offset. */
+const PARALLAX_LAYERS = [
+  ['.hero-image', 0.28],
+  ['.page-hero-photo', -0.06],
+  ['.theme-banner', 0.18],
+  ['.portrait-arch', -0.05],
+];
+
+function initParallax() {
+  if (prefersReducedMotion()) return;
+  const layers = PARALLAX_LAYERS.flatMap(([selector, speed]) =>
+    Array.from(document.querySelectorAll(selector), (el) => ({ el, speed })));
+  if (!layers.length) return;
+
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const viewport = window.innerHeight;
+    layers.forEach(({ el, speed }) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom < -200 || rect.top > viewport + 200) return;
+      // Offset from the point where the element's centre crosses the viewport's centre.
+      const fromCentre = rect.top + rect.height / 2 - viewport / 2;
+      const offset = el.classList.contains('hero-image') ? window.scrollY * speed : -fromCentre * speed;
+      el.style.setProperty('--parallax', `${offset.toFixed(1)}px`);
+    });
+  };
+  const request = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
+  };
+  update();
+  window.addEventListener('scroll', request, { passive: true });
+  window.addEventListener('resize', request, { passive: true });
+}
+
+/* A thin reading-progress line along the bottom of the header. */
+function initScrollProgress() {
+  const header = document.querySelector('.site-header');
+  if (!header) return;
+  const bar = document.createElement('span');
+  bar.className = 'scroll-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  header.appendChild(bar);
+
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const progress = max > 0 ? Math.min(1, window.scrollY / max) : 0;
+    bar.style.setProperty('--progress', progress.toFixed(4));
+  };
+  update();
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
+  }, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
+}
+
+/* Cards catch a soft light that follows the pointer (mouse and trackpad only). */
+function initSpotlight() {
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches || prefersReducedMotion()) return;
+  document.querySelectorAll('.program-card, .sermon-card, .visit-card, .pastor-card, .branches-card, .theme-artwork').forEach((card) => {
+    card.classList.add('has-spotlight');
+    card.addEventListener('pointermove', (event) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${event.clientY - rect.top}px`);
+    });
   });
 }
 
